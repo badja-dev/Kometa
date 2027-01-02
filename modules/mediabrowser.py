@@ -1498,6 +1498,24 @@ class MediaBrowser(Library):
     def get_playlist_from_users(self, playlist_title):
         return self.get_playlist(playlist_title)
 
+    def sort_playlist_items(self, playlist, items):
+        entries = self.client.playlist_entries(playlist.ratingKey)
+        remaining = [row.get("Id") for row in entries]
+        wanted = []
+        for item in items:
+            if item.ratingKey in remaining:
+                remaining.remove(item.ratingKey)
+                wanted.append(item.ratingKey)
+        wanted += remaining  # Items the builder did not return stay at the end.
+        start = next((i for i, (row, item_id) in enumerate(zip(entries, wanted)) if row.get("Id") != item_id), None)
+        if start is None:
+            logger.info("No Sorting Required")
+            return
+        # Jellyfin refuses playlist moves from an API key, so the items from the first misplaced one are removed and added back in order.
+        self.client.remove_playlist_entries(playlist.ratingKey, [row.get("PlaylistItemId") or row.get("Id") for row in entries[start:]])
+        self.client.add_playlist_items(playlist.ratingKey, wanted[start:])
+        logger.info(f"Reordered {len(wanted) - start} Playlist Items")
+
     def create_smart_playlist(self, title, uri_args):
         self.require(Capability.NATIVE_SMART_COLLECTIONS)
 

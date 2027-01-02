@@ -262,17 +262,22 @@ class Webhooks:
 
     def collection_hooks(self, webhooks, collection, poster_url=None, background_url=None, created=False, additions=None, removals=None, radarr=None, sonarr=None, playlist=False):
         if self.library:
+            from modules.media_server import MediaServer
+
+            server = getattr(self.library, "server", None)
+            native = server if isinstance(server, MediaServer) and server.type_name != "plex" else None
             thumb = None
-            if not poster_url and collection.thumb and next((f for f in collection.fields if f.name == "thumb"), None):
+            # Only Plex artwork can be fetched with a Plex token; other servers send just the poster and background URLs.
+            if not native and not poster_url and collection.thumb and next((f for f in collection.fields if f.name == "thumb"), None):
                 thumb = self.requests.get_image_encoded(f"{self.library.url}{collection.thumb}?X-Plex-Token={self.library.token}")
             art = None
-            if not playlist and not background_url and collection.art and next((f for f in collection.fields if f.name == "art"), None):
+            if not native and not playlist and not background_url and collection.art and next((f for f in collection.fields if f.name == "art"), None):
                 art = self.requests.get_image_encoded(f"{self.library.url}{collection.art}?X-Plex-Token={self.library.token}")
             self._request(
                 webhooks,
                 {
                     "event": "changes",
-                    "server_name": self.library.PlexServer.friendlyName,
+                    "server_name": native.display_name if native else self.library.PlexServer.friendlyName,
                     "library_name": self.library.name,
                     "playlist" if playlist else "collection": collection.title,
                     "created": created,

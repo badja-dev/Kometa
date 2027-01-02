@@ -80,6 +80,7 @@ def test_native_playlist_constructor_handles_inherited_and_explicit_options(kind
     library.sync_mode = "sync"
     library.split.side_effect = lambda key: (key, "", key)
     library.get_playlist.return_value = None
+    del library.PlexServer  # Native libraries have no Plex connection.
     type(library).account = PropertyMock(side_effect=AssertionError("Plex account lookup on a native server"))
     type(library).users = PropertyMock(side_effect=AssertionError("Plex user lookup on a native server"))
     config = MagicMock()
@@ -162,3 +163,26 @@ def test_plex_still_copies_to_users_and_honors_owner_exclusion(logger):
     copied_playlist.editSummary.assert_called_once_with(summary=owner_playlist.summary)
     library.delete.assert_called_once_with(owner_playlist)
     assert logger.warning_messages == []
+
+
+def test_native_playlist_sort_readds_entries_from_the_first_misplaced_one(native_library, monkeypatch):
+    monkeypatch.setattr("modules.mediabrowser.logger", FakeLogger())
+    rows = [{"Id": name, "PlaylistItemId": f"entry-{name}", "Type": "Movie"} for name in ("a", "b", "c")]
+    native_library.client.playlist_entries.return_value = rows
+    playlist = native_library._wrap_playlist({"Id": "playlist-1", "Name": "Native Queue"})
+    first, second, last = [MediaBrowserItem(row, native_library) for row in rows]
+
+    native_library.sort_playlist_items(playlist, [first, second, last])
+    native_library.client.remove_playlist_entries.assert_not_called()
+    native_library.sort_playlist_items(playlist, [first, last, second])
+
+    native_library.client.remove_playlist_entries.assert_called_once_with("playlist-1", ["entry-b", "entry-c"])
+    native_library.client.add_playlist_items.assert_called_once_with("playlist-1", ["c", "b"])
+
+
+def test_native_playlist_delete_removes_the_configured_users_playlist(native_library, logger):
+    playlist = native_library._wrap_playlist({"Id": "playlist-1", "Name": "Native Queue"})
+    builder = make_builder(playlist=True, Type="Playlist", library=native_library, obj=playlist, valid_users=[])
+
+    assert "Playlist deleted" in builder.delete()
+    native_library.client.delete_item.assert_called_once_with("playlist-1")

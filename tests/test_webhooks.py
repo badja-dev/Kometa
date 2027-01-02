@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
 import modules.builder  # noqa: F401 — pre-import to break circular deps
 from tests.conftest import FakeLogger
+from tests.server_fakes import browser_library, silo_library
 
 
 class TestWebhooks:
@@ -52,6 +54,17 @@ class TestWebhooks:
         wh._request = MagicMock()
         wh.delete_hooks("Collection deleted", library="Movies")
         wh._request.assert_called_once_with(["https://example.com/hook"], {"event": "delete", "message": "Collection deleted", "library_name": "Movies"})
+
+    @pytest.mark.parametrize("kind", ["jellyfin", "emby", "silo"])
+    def test_changes_from_a_native_library_are_sent_without_plex_lookups(self, wh, kind):
+        library = silo_library(MagicMock()) if kind == "silo" else browser_library(MagicMock(), kind=kind)
+        wh.library = library
+        wh._request = MagicMock()
+
+        wh.collection_hooks(["https://example.com/hook"], SimpleNamespace(title="Box"), additions=["x"])
+
+        payload = wh._request.call_args.args[1]
+        assert (payload["server_name"], payload["collection"], payload["additions"]) == (library.server.display_name, "Box", ["x"])
 
     @pytest.mark.parametrize("url", ["<<https://discord.com/api/webhooks/example/secret", "https://example.com/<token>", "example.com/hook", "ftp://example.com/hook", "https://example.com:bad/hook"])
     def test_invalid_url_is_reported_without_sending(self, wh, monkeypatch, url):

@@ -1731,13 +1731,19 @@ class CollectionBuilder:
         self.deleted = False
 
         if self.playlist:
+            from modules.media_server import Capability, MediaServer
+
             server_check = None
             for pl_library in self.libraries:
-                if server_check:
-                    if pl_library.PlexServer.machineIdentifier != server_check:
-                        raise Failed("Playlist Error: All defined libraries must be on the same server")
+                server = getattr(pl_library, "server", None)
+                if isinstance(server, MediaServer) and server.type_name != "plex":
+                    server.require(Capability.CREATE_PLAYLIST)
+                    server_id = server.url
                 else:
-                    server_check = pl_library.PlexServer.machineIdentifier
+                    server_id = pl_library.PlexServer.machineIdentifier
+                if server_check and server_id != server_check:
+                    raise Failed("Playlist Error: All defined libraries must be on the same server")
+                server_check = server_id
 
         self.ignore_blank_results = False
         if "ignore_blank_results" in methods and not self.playlist:
@@ -7071,6 +7077,12 @@ class CollectionBuilder:
         if not self.playlist and callable(native_sort):
             native_sort(self.obj, found_items, self.custom_sort)
             return
+        from modules.media_server import MediaServer
+
+        server = getattr(self.library, "server", None)
+        if self.playlist and isinstance(server, MediaServer) and server.type_name != "plex":
+            self.library.sort_playlist_items(self.obj, found_items)
+            return
         if not isinstance(self.custom_sort, list):
             items = found_items[::-1] if self.custom_sort == "custom.desc" else found_items
         else:
@@ -7282,6 +7294,12 @@ class CollectionBuilder:
             output = ""
 
         if self.playlist:
+            from modules.media_server import MediaServer
+
+            server = getattr(self.library, "server", None)
+            if isinstance(server, MediaServer) and server.type_name != "plex" and self.obj is not None:
+                self.library.delete(self.obj)  # No user copies off Plex: there is only the configured user's playlist.
+                output += "\nPlaylist deleted"
             for user in self.valid_users:
                 try:
                     if user == self.library.account.username:

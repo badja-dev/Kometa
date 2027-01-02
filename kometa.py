@@ -1524,7 +1524,8 @@ def run_playlists(config):
                     raise Failed("Playlist Error: No libraries are available for this playlist")
                 stats["names"].append(builder.name)
                 logger.info("")
-                server_name = builder.libraries[0].PlexServer.friendlyName
+                server = getattr(builder.libraries[0], "server", None)
+                server_name = server.display_name if server is not None and server.type_name != "plex" else builder.libraries[0].PlexServer.friendlyName
 
                 logger.separator(f"Running {mapping_name} Playlist", space=False, border=False)
 
